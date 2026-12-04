@@ -146,7 +146,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   produccion:
-      name: Desplegar en producción
+    name: Desplegar en producción
     needs: [empaquetar, staging]
     runs-on: ubuntu-latest
     # El environment "produccion" tiene un revisor obligatorio: el job espera la aprobación.
