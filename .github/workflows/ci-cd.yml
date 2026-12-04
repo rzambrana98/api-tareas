@@ -1,17 +1,21 @@
 name: CI
- 
+
 on:
   push:
-
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     name: CI
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v7
@@ -37,13 +41,12 @@ jobs:
         run: bash scripts/pruebas.sh
 
       - name: Publicar reporte de pruebas
-        if: always()
+        if: always() && hashFiles('reportes/*.xml') != ''
         uses: actions/upload-artifact@v7
         with:
           name: reporte-pruebas
           path: reportes/
           if-no-files-found: error
-
 
   empaquetar:
     name: Empaquetar imagen
@@ -53,14 +56,15 @@ jobs:
     permissions:
       contents: read
       packages: write
+
     outputs:
       imagen: ${{ steps.nombre.outputs.imagen }}
+
     steps:
       - uses: actions/checkout@v7
 
       - name: Calcular nombre de la imagen
         id: nombre
-        # GHCR exige minúsculas.
         run: echo "imagen=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Iniciar sesión en GHCR
@@ -89,6 +93,10 @@ jobs:
     needs: empaquetar
     runs-on: ubuntu-latest
     environment: staging
+    permissions:
+      contents: read
+      packages: read
+
     steps:
       - uses: actions/checkout@v7
 
@@ -100,9 +108,12 @@ jobs:
       - name: Desplegar contenedor
         env:
           IMAGEN: ${{ needs.empaquetar.outputs.imagen }}
-          APP_ENV: ${{ vars.APP_ENV || 'staging' }}
+          APP_ENV: ${{ vars.APP_ENV }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: docker run -d --name api -p 8080:8000 -e APP_ENV -e API_TOKEN "$IMAGEN"
+        run: |
+          test -n "$APP_ENV" || { echo "APP_ENV no configurado"; exit 1; }
+          test -n "$API_TOKEN" || { echo "API_TOKEN no configurado"; exit 1; }
+          docker run -d --name api -p 8080:8000 -e APP_ENV -e API_TOKEN "$IMAGEN"
 
       - name: Esperar health check del contenedor
         run: |
@@ -149,8 +160,11 @@ jobs:
     name: Desplegar en producción
     needs: [empaquetar, staging]
     runs-on: ubuntu-latest
-    # El environment "produccion" tiene un revisor obligatorio: el job espera la aprobación.
     environment: produccion
+    permissions:
+      contents: read
+      packages: read
+
     steps:
       - uses: actions/checkout@v7
 
@@ -162,9 +176,22 @@ jobs:
       - name: Desplegar contenedor
         env:
           IMAGEN: ${{ needs.empaquetar.outputs.imagen }}
-          APP_ENV: ${{ vars.APP_ENV || 'produccion' }}
+          APP_ENV: ${{ vars.APP_ENV }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: docker run -d --name api -p 8080:8000 -e APP_ENV -e API_TOKEN "$IMAGEN"
+        run: |
+          test -n "$APP_ENV" || { echo "APP_ENV no configurado"; exit 1; }
+          test -n "$API_TOKEN" || { echo "API_TOKEN no configurado"; exit 1; }
+          docker run -d --name api -p 8080:8000 -e APP_ENV -e API_TOKEN "$IMAGEN"
+
+      - name: Esperar health check del contenedor
+        run: |
+          for intento in $(seq 1 30); do
+            estado=$(docker inspect -f '{{.State.Health.Status}}' api)
+            echo "intento $intento: $estado"
+            [ "$estado" = "healthy" ] && exit 0
+            sleep 2
+          done
+          exit 1
 
       - name: Smoke test
         env:
@@ -181,3 +208,18 @@ jobs:
         with:
           name: logs-produccion
           path: logs-produccion.txt
+
+      - name: Resumen del despliegue
+        if: always()
+        env:
+          IMAGEN: ${{ needs.empaquetar.outputs.imagen }}
+        run: |
+          {
+            echo "### Despliegue en producción"
+            echo "| Dato | Valor |"
+            echo "|---|---|"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| Imagen | \`$IMAGEN\` |"
+            echo "| Ejecución | $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID |"
+            echo "| Resultado del job | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
