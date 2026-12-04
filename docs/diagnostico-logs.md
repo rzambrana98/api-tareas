@@ -87,4 +87,4 @@ Smoke test superado
 
 ## 3. Uso de IA
 
-Se utilizó ChatGPT para interpretar los logs, orientar la ejecución de la prueba de Ruff y redactar el diagnóstico a partir de las evidencias del laboratorio.
+Se realiza uso de IA para asistencia tecnica en aspectos determinados
