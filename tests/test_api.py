@@ -116,3 +116,42 @@ def test_config_desde_entorno(monkeypatch):
 def test_config_token_vacio_equivale_a_sin_token(monkeypatch):
     monkeypatch.setenv("API_TOKEN", "")
     assert Config.desde_entorno().api_token is None
+
+
+
+def test_completar_tarea_existente(cliente):
+    cliente.post("/tareas", json={"titulo": "Proyecto final"})
+    respuesta = cliente.patch("/tareas/1/completar")
+    assert respuesta.status_code == 200
+    assert respuesta.get_json()["hecha"] is True
+    assert cliente.get("/tareas/1").get_json()["hecha"] is True
+
+
+def test_completar_tarea_inexistente(cliente):
+    respuesta = cliente.patch("/tareas/99/completar")
+    assert respuesta.status_code == 404
+
+
+def test_completar_tarea_sin_token(cliente_con_token):
+    respuesta = cliente_con_token.patch("/tareas/1/completar")
+    assert respuesta.status_code == 401
+
+
+def test_completar_tarea_con_token_incorrecto(cliente_con_token):
+    respuesta = cliente_con_token.patch(
+        "/tareas/1/completar",
+        headers={"Authorization": "Bearer otro"},
+    )
+    assert respuesta.status_code == 401
+
+
+def test_completar_tarea_con_token_correcto(cliente_con_token):
+    headers = {"Authorization": "Bearer token-de-prueba"}
+    cliente_con_token.post(
+        "/tareas", json={"titulo": "Proyecto final"}, headers=headers
+    )
+    respuesta = cliente_con_token.patch(
+        "/tareas/1/completar", headers=headers
+    )
+    assert respuesta.status_code == 200
+    assert respuesta.get_json()["hecha"] is True
