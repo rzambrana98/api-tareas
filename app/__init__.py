@@ -63,5 +63,14 @@ def create_app(config=None):
         except ErrorValidacion as error:
             return jsonify(error=str(error)), 400
         return jsonify(tarea), 201
+    
+    @app.patch("/tareas/<int:tarea_id>/completar")
+    def completar_tarea(tarea_id):
+        if not autorizado():
+            return jsonify(error="No autorizado"), 401
+        tarea = almacen.completar(tarea_id)
+        if tarea is None:
+            return jsonify(error="Tarea no encontrada"), 404
+        return jsonify(tarea), 200
 
     return app
